@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<research>
+  <query>How to implement user authentication</query>
+  <scope>external</scope>
+  <findings>
+    <finding relevance="low">
+      <title>Use a library</title>
+      <source>Stack Overflow</source>
+      <content>
+        Just use passport.js it handles everything.
+      </content>
+    </finding>
+  </findings>
+  <patterns>
+  </patterns>
+  <gaps>
+  </gaps>
+  <summary>
+    Use passport.js for authentication.
+  </summary>
+</research>

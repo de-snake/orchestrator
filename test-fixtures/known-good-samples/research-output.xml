@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<research>
+  <query>How to implement user authentication in Node.js</query>
+  <scope>external</scope>
+  <findings>
+    <finding relevance="high">
+      <title>JWT-based Authentication</title>
+      <source>Node.js Best Practices Guide</source>
+      <content>
+        JSON Web Tokens (JWT) are the most common approach for stateless authentication.
+        Implementation involves:
+        1. User login endpoint that verifies credentials
+        2. Token generation with appropriate expiry
+        3. Middleware to validate tokens on protected routes
+        4. Refresh token mechanism for long sessions
+
+        Example:
+        ```javascript
+        const jwt = require('jsonwebtoken');
+        const token = jwt.sign({ userId: user.id }, SECRET, { expiresIn: '1h' });
+        ```
+      </content>
+    </finding>
+    <finding relevance="high">
+      <title>Password Hashing with bcrypt</title>
+      <source>OWASP Security Guidelines</source>
+      <content>
+        Always hash passwords using bcrypt with a cost factor of at least 10.
+        Never store plaintext passwords. Use constant-time comparison for verification.
+      </content>
+    </finding>
+    <finding relevance="medium">
+      <title>Session Management Alternatives</title>
+      <source>Express.js Documentation</source>
+      <content>
+        For stateful applications, express-session with Redis store provides
+        secure session management with automatic expiry and revocation capabilities.
+      </content>
+    </finding>
+  </findings>
+  <patterns>
+    <pattern>Token-based auth preferred for APIs, session-based for web apps</pattern>
+    <pattern>Always use HTTPS in production</pattern>
+    <pattern>Implement rate limiting on auth endpoints</pattern>
+  </patterns>
+  <gaps>
+    <gap>Specific implementation for OAuth2/OIDC not covered</gap>
+    <gap>Multi-factor authentication approaches not explored</gap>
+  </gaps>
+  <summary>
+    JWT authentication is the recommended approach for Node.js APIs. Key requirements
+    include secure password hashing with bcrypt, proper token expiry management, and
+    HTTPS enforcement. For web applications with server-side rendering, session-based
+    authentication with Redis may be more appropriate.
+  </summary>
+</research>

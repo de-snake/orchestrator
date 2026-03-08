@@ -1,0 +1,20 @@
+{
+  "name": "orchestrator-clean",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "orchestrate": "bun run src/cli.ts",
+    "dev": "bun run src/dev.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "vitest": "^2.1.0",
+    "@vitest/coverage-v8": "^2.1.0"
+  },
+  "dependencies": {
+    "execa": "^9.5.0"
+  }
+}

@@ -20,6 +20,7 @@ import {
   type ExecutionPlanOutput,
   type DeliverableAssignment,
   type PlanItem,
+  type VerificationOutput,
 } from './agent-formats.js';
 
 const FIXTURES_DIR = resolve(import.meta.dirname, '../../test-fixtures');
@@ -820,5 +821,56 @@ describe('parseOutput - planner with deliverables', () => {
     expect(text).toContain('Deliverables:');
     expect(text).toContain('- data-model.md: Data model spec');
     expect(text).toContain('→ data-model.md');
+  });
+});
+
+// ── Verification format ───────────────────────────────────────────────
+
+describe('parseOutput - verification', () => {
+  it('parses verification items from XML', () => {
+    const node = parse(`<verification>
+      <items>
+        <item requirement_id="R0">
+          <requirement_text>Core requirement</requirement_text>
+          <status>core-goal</status>
+          <verdict>pass</verdict>
+          <evidence>File src/main.ts implements the feature</evidence>
+        </item>
+        <item requirement_id="R1">
+          <requirement_text>Must have feature</requirement_text>
+          <status>must-have</status>
+          <verdict>fail</verdict>
+          <evidence>Partially implemented</evidence>
+          <gap>Missing error handling</gap>
+        </item>
+      </items>
+      <overall_verdict>partial</overall_verdict>
+      <summary>Core goal met but one must-have is incomplete</summary>
+      <unaddressed_gaps>
+        <gap>Error handling for R1</gap>
+      </unaddressed_gaps>
+    </verification>`);
+
+    const result = parseOutput<VerificationOutput>('verification', node);
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0].requirementId).toBe('R0');
+    expect(result.items[0].verdict).toBe('pass');
+    expect(result.items[1].verdict).toBe('fail');
+    expect(result.items[1].gap).toBe('Missing error handling');
+    expect(result.overallVerdict).toBe('partial');
+    expect(result.unaddressedGaps).toEqual(['Error handling for R1']);
+  });
+
+  it('handles empty verification', () => {
+    const node = parse(`<verification>
+      <items></items>
+      <overall_verdict>pass</overall_verdict>
+      <summary>No requirements to verify</summary>
+      <unaddressed_gaps></unaddressed_gaps>
+    </verification>`);
+
+    const result = parseOutput<VerificationOutput>('verification', node);
+    expect(result.items).toEqual([]);
+    expect(result.overallVerdict).toBe('pass');
   });
 });

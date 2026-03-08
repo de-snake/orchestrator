@@ -144,8 +144,8 @@ describe('specialization config validation', () => {
     }
   });
 
-  it('registry has exactly 26 entries (plan-generator deprecated, documenter added)', () => {
-    expect(ALL_CANONICAL).toHaveLength(26);
+  it('registry has exactly 28 entries (plan-generator deprecated, documenter + goal-verifier + shaping-importer added)', () => {
+    expect(ALL_CANONICAL).toHaveLength(28);
   });
 
   it('all specializations have explicit model specified', () => {
@@ -223,10 +223,10 @@ describe('getSpecsByAgent', () => {
     expect(specs.map(([k]) => k)).toEqual(['refactor', 'greenfield', 'testing', 'integration']);
   });
 
-  it('returns 14 analyst specializations (plan-generator deprecated)', () => {
+  it('returns 16 analyst specializations (plan-generator deprecated, goal-verifier + shaping-importer added)', () => {
     const specs = getSpecsByAgent('analyst');
-    expect(specs).toHaveLength(14);
-    expect(specs.map(([k]) => k)).toEqual(['clarification', 'plan-evaluator', 'quality-gate', 'requirements-distiller', 'shape-generator', 'distinctness-evaluator', 'fit-checker', 'shape-selector', 'shape-detailer', 'breadboarder', 'slicer', 'big-picture-synthesizer', 'per-slice-planner', 'usability-evaluator']);
+    expect(specs).toHaveLength(16);
+    expect(specs.map(([k]) => k)).toEqual(['clarification', 'plan-evaluator', 'quality-gate', 'requirements-distiller', 'shape-generator', 'distinctness-evaluator', 'fit-checker', 'shape-selector', 'shape-detailer', 'breadboarder', 'slicer', 'big-picture-synthesizer', 'per-slice-planner', 'usability-evaluator', 'goal-verifier', 'shaping-importer']);
   });
 
   it('returns 4 writer specializations', () => {
@@ -299,7 +299,30 @@ describe('buildSpecializationCatalog', () => {
   });
 });
 
-// Group 12: ResolvedSpecialization has no family field
+// Group 12: New specialization resolution
+describe('new specializations', () => {
+  it('resolves goal-verifier specialization', () => {
+    const result = resolveSpecialization('goal-verifier');
+    expect(result.canonical).toBe('goal-verifier');
+    expect(result.config.formatName).toBe('verification');
+    expect(result.method).toBe('exact');
+  });
+
+  it('resolves shaping-importer specialization', () => {
+    const result = resolveSpecialization('shaping-importer');
+    expect(result.canonical).toBe('shaping-importer');
+    expect(result.config.formatName).toBe('requirements');
+    expect(result.method).toBe('exact');
+  });
+
+  it('resolves goal-verifier via alias', () => {
+    const result = resolveSpecialization('verify-goals');
+    expect(result.canonical).toBe('goal-verifier');
+    expect(result.method).toBe('alias');
+  });
+});
+
+// Group 13: ResolvedSpecialization has no family field
 describe('ResolvedSpecialization shape', () => {
   it('does not have family field', () => {
     const result = resolveSpecialization('scope');

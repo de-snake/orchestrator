@@ -2,10 +2,10 @@
  * Specialization Taxonomy — single flat registry, alias table,
  * fuzzy matching, and 4-step resolution pipeline.
  *
- * 26 canonical specializations across 4 agent types:
+ * 28 canonical specializations across 4 agent types:
  * - researcher (4): scope, architecture, stack, pitfalls
  * - coder (4): refactor, greenfield, testing, integration
- * - analyst (14): clarification, plan-evaluator, quality-gate, requirements-distiller, shape-generator, distinctness-evaluator, fit-checker, shape-selector, shape-detailer, breadboarder, slicer, big-picture-synthesizer, per-slice-planner, usability-evaluator
+ * - analyst (16): clarification, plan-evaluator, quality-gate, requirements-distiller, shape-generator, distinctness-evaluator, fit-checker, shape-selector, shape-detailer, breadboarder, slicer, big-picture-synthesizer, per-slice-planner, usability-evaluator, goal-verifier, shaping-importer
  * - writer (4): distiller, briefing, synthesis, documenter
  *
  * Tools are determined dynamically via resolveTools() — not stored here.
@@ -215,6 +215,20 @@ export const SPECIALIZATION_REGISTRY: Record<string, SpecializationConfig> = {
     model: 'sonnet',
     maxTurns: 100, skipPermissions: true,
     aliases: ['usability', 'usability-gate', 'ux', 'ease-of-use', 'complexity'],
+  },
+  'goal-verifier': {
+    description: 'Verifies implementation against requirements using goal-backward methodology. Checks what must be TRUE and cites evidence from the codebase.',
+    agentName: 'analyst', formatName: 'verification',
+    model: 'sonnet',
+    maxTurns: 100, skipPermissions: true,
+    aliases: ['verify-goals', 'requirement-verifier', 'goal-check', 'verify-requirements', 'traceability'],
+  },
+  'shaping-importer': {
+    description: 'Parses human-authored shaping markdown into structured orchestrator artifact formats. One-time import operation.',
+    agentName: 'analyst', formatName: 'requirements',
+    model: 'sonnet',
+    maxTurns: 20, skipPermissions: true,
+    aliases: ['importer', 'import-shaping', 'parse-shaping', 'markdown-parser'],
   },
 
   // ── Writer specializations ──

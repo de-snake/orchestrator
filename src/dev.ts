@@ -23,6 +23,8 @@ const commands: Record<string, () => Promise<CommandModule>> = {
   execute: () => import('./commands/executeWave.js'),
   synthesize: () => import('./commands/synthesize.js'),
   summarize: () => import('./commands/summarize.js'),
+  verify: () => import('./commands/verify.js'),
+  import: () => import('./commands/import.js'),
   list: () => import('./commands/list.js'),
   status: () => import('./commands/status.js'),
 };
@@ -42,6 +44,8 @@ Commands:
   execute --session <id>                            Execute plan items from atomize phase
   synthesize --session <id>                         Synthesize execution outputs into final document
   summarize --session <id>                          Generate structured documentation from completed session
+  verify --session <id>                             Goal-backward verification of requirements
+  import --from <path>                              Import shaping artifacts into new session
   list                                              List all sessions
   status --session <id>                             Show session status
 

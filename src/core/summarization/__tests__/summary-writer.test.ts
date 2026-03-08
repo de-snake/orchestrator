@@ -4,7 +4,7 @@ import { join } from 'path';
 import { createSession, getSessionPath } from '../../session.js';
 import { saveStructuredArtifact } from '../../artifact.js';
 import { analyzeSession } from '../session-analyzer.js';
-import { generateSummary, writeSummaryFiles } from '../summary-writer.js';
+import { generateSummary, writeSummaryFiles, generateStateDigest } from '../summary-writer.js';
 import type { Decision } from '../decision-extractor.js';
 import type { Module } from '../module-decomposer.js';
 import type { IntentOutput, ExecutionResult, ExecutionPlanOutput } from '../../agent-formats.js';
@@ -632,5 +632,40 @@ describe('summary-writer format compliance', () => {
     expect(files.gaps).toContain('Core logic implementation');
     expect(files.gaps).toContain('**Write tests**');
     expect(files.gaps).toContain('Comprehensive test suite');
+  });
+});
+
+describe('generateStateDigest', () => {
+  let testSessionId: string;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    if (testSessionId) {
+      try {
+        await rm(getSessionPath(testSessionId), { recursive: true });
+      } catch {
+        // Ignore
+      }
+    }
+  });
+
+  it('generates STATE.md for a new session', async () => {
+    const state = await createSession();
+    testSessionId = state.id;
+    await generateStateDigest(state.id);
+
+    const stateMd = await readFile(join(getSessionPath(state.id), 'STATE.md'), 'utf-8');
+    expect(stateMd).toContain('## Position');
+    expect(stateMd).toContain('## Active Blockers');
+    expect(stateMd).toContain('(none)');
+    expect(stateMd).toContain('## Resume Command');
+    expect(stateMd).toContain(state.id);
+    // Should be under 100 lines
+    expect(stateMd.split('\n').length).toBeLessThan(100);
   });
 });

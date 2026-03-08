@@ -75,7 +75,7 @@ Tools are **never** assigned directly. The domain extractor (`src/core/domain-ex
 
 ### Specialization System
 
-26 specializations across 4 families in `src/constants/specializations.ts`. Resolution pipeline: exact match → alias table → Levenshtein ≤ 2 → loud default to `scope`.
+28 specializations across 4 families in `src/constants/specializations.ts`. Resolution pipeline: exact match → alias table → Levenshtein ≤ 2 → loud default to `scope`.
 
 Plan items start with `executorType: "pending"` from the planner, then get assigned by the specialist-assigner post-atomize step.
 
@@ -85,7 +85,7 @@ Plan items start with `executorType: "pending"` from the planner, then get assig
 |------|------|
 | `src/cli.ts` | Main orchestrator — all phase logic lives here |
 | `src/core/agent-runner.ts` | Spawns Claude CLI subprocesses, XML recovery, tool tracking |
-| `src/core/agent-formats.ts` | 19 output format definitions with parsers and context formatters |
+| `src/core/agent-formats.ts` | 20 output format definitions with parsers and context formatters |
 | `src/core/prompt-registry.ts` | All prompt template functions (type-safe) |
 | `src/core/domain-extractor.ts` | Two-phase tool resolution (LLM domain extraction → code bundle selection) |
 | `src/core/artifact.ts` | Artifact persistence with JSON envelope format |
@@ -94,6 +94,8 @@ Plan items start with `executorType: "pending"` from the planner, then get assig
 | `src/constants/tool-registry.ts` | Bundle definitions, aliases, and tool metadata |
 | `src/constants/specializations.ts` | Specialization registry and 4-step resolution |
 | `src/commands/executeWave.ts` | Wave execution with parallel plans, quality gates, retries |
+| `src/commands/verify.ts` | Goal-backward verification of requirements against implementation |
+| `src/commands/import.ts` | Import interactive shaping artifacts into orchestrator sessions |
 
 ## Key Patterns
 

@@ -20,8 +20,16 @@ cli.ts (orchestrator)
   │                       → cumulative execution-result
   ├── usability phase:    load intent + execution outputs + breadboard → usability-evaluator (AG10 → EV3) → complexity assessment → AR9 (usability artifact with optional usage docs)
   ├── synthesize phase:   load exec-* outputs + usability docs (if complex) → write cmd (writer/synthesis, deliverables-aware + usage documentation)
-  └── summarize phase:    analyzeSession → extractDecisions → decomposeIntoModules → generateSummary → writeSummaryFiles → sessions/{id}/summary/
-                          + V2 project docs: buildDocPrompt → runWrite(documenter) → writeProjectDocs → sessions/{id}/output/{README,ARCHITECTURE,STATUS}.md
+  ├── summarize phase:    analyzeSession → extractDecisions → decomposeIntoModules → generateSummary → writeSummaryFiles → sessions/{id}/summary/
+  │                       + V2 project docs: buildDocPrompt → runWrite(documenter) → writeProjectDocs → sessions/{id}/output/{README,ARCHITECTURE,STATUS}.md
+  └── verify phase:       load requirements + big-picture + exec outputs → goal-verifier analyst → VerificationOutput (per-requirement pass/fail with evidence)
+
+  Post-shape confirmation (between shape and execute, unless --skip-confirm):
+    analyst identifies gray areas → question phase → locked preferences artifact → fed to JIT planner
+
+  STATE.md digest: written at every phase boundary → sessions/{id}/STATE.md (<100 lines)
+
+  Context monitoring: agent-runner tracks turn count + spinning detection (same file read 3+ times)
 
 dev.ts (manual testing)
   ├── question    → analyst agent
@@ -29,6 +37,8 @@ dev.ts (manual testing)
   ├── write       → writer agent
   ├── execute     → executor agents (per plan item)
   ├── synthesize  → writer agent (synthesis)
+  ├── verify      → goal-verifier analyst (per-requirement traceability)
+  ├── import      → shaping-importer analyst (markdown → orchestrator artifacts)
   ├── start/list/status → infrastructure
 ```
 

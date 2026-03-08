@@ -169,6 +169,7 @@ export interface PerSlicePlannerParams {
   breadboard: string;        // AR7 as context (affordance details for this slice)
   priorSliceOutputs: string; // Cumulative AR10 context from earlier slices (empty for V1)
   requirements: string;      // AR2 as context
+  preferences?: string;      // Locked implementation preferences from post-shape confirmation
 }
 
 export interface UsabilityEvaluatorParams {
@@ -1601,6 +1602,7 @@ export function perSlicePlannerPrompt({
   breadboard,
   priorSliceOutputs,
   requirements,
+  preferences,
 }: PerSlicePlannerParams): string {
   const priorSection = priorSliceOutputs
     ? `\n<prior_slice_outputs>\n${priorSliceOutputs}\n</prior_slice_outputs>\n\nThe outputs above are from earlier slices. Build on what already exists — do NOT re-implement anything from prior slices.\n`
@@ -1733,7 +1735,7 @@ ${breadboard}
 <requirements>
 ${requirements}
 </requirements>
-${priorSection}
+${priorSection}${preferences ? `\n<locked_preferences>\n${preferences}\n</locked_preferences>\n\nThe preferences above are implementation decisions locked by the user after shaping. Respect these choices — do not contradict them in plan items.\n` : ''}
 Respond with XML:
 ${getSchema('planner')}`;
 }
@@ -1890,6 +1892,43 @@ ${decisionSummary}
 
 Respond with XML:
 ${getSchema('project_docs')}`;
+}
+
+// ── Goal Verification ────────────────────────────────────────────────
+
+export interface GoalVerificationParams {
+  requirements: string;
+  bigPicture: string;
+  executionOutputs: string;
+}
+
+export function goalVerificationPrompt(params: GoalVerificationParams): string {
+  return `You are a goal-backward verifier. Your task is to determine whether each requirement has been satisfied by the implementation.
+
+## Methodology
+For EACH requirement, ask: "What must be TRUE for this requirement to be met?" Then check the execution evidence to determine if those conditions hold.
+
+## Requirements
+${params.requirements}
+
+## Big Picture (what was planned)
+${params.bigPicture}
+
+## Execution Evidence (what was actually built)
+${params.executionOutputs}
+
+## Instructions
+1. For each requirement (R0, R1, ...), determine if the implementation satisfies it.
+2. Cite specific evidence: file paths, behaviors, test outputs, or concrete deliverables.
+3. If a requirement is NOT met, explain what's missing (the gap).
+4. Determine the overall verdict:
+   - "pass" = ALL core-goal and must-have requirements pass
+   - "partial" = core-goal passes but some must-haves fail
+   - "fail" = core-goal fails
+5. List any unaddressed gaps that need follow-up work.
+
+Respond with XML:
+${getSchema('verification')}`;
 }
 
 // ── Specialization prompt dispatch ───────────────────────────────────

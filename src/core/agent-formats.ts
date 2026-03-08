@@ -285,6 +285,22 @@ export interface ExecutionResult {
   totalDurationMs: number;
 }
 
+export interface VerificationItem {
+  requirementId: string;    // "R0", "R1"
+  requirementText: string;
+  status: string;           // "core-goal" | "must-have" | etc.
+  verdict: 'pass' | 'fail';
+  evidence: string;         // What proves this R is met (file path, behavior, etc.)
+  gap?: string;             // If fail: what's missing
+}
+
+export interface VerificationOutput {
+  items: VerificationItem[];
+  overallVerdict: 'pass' | 'partial' | 'fail';
+  summary: string;
+  unaddressedGaps: string[];
+}
+
 // --- Parsers ---
 
 function parseClarification(node: XmlNode): ClarificationOutput {
@@ -758,6 +774,32 @@ function parseProjectDocs(node: XmlNode): ProjectDocsOutput {
   };
 }
 
+function parseVerification(node: XmlNode): VerificationOutput {
+  const itemsNode = findChild(node, 'items');
+  const items: VerificationItem[] = itemsNode
+    ? findChildren(itemsNode, 'item').map(n => ({
+        requirementId: n.attributes?.requirement_id ?? getText(findChild(n, 'requirement_id')!) ?? '',
+        requirementText: getText(findChild(n, 'requirement_text')!) ?? '',
+        status: getText(findChild(n, 'status')!) ?? '',
+        verdict: (getText(findChild(n, 'verdict')!) ?? 'fail') as 'pass' | 'fail',
+        evidence: getText(findChild(n, 'evidence')!) ?? '',
+        gap: findChild(n, 'gap') ? getText(findChild(n, 'gap')!) : undefined,
+      }))
+    : [];
+
+  const gapsNode = findChild(node, 'unaddressed_gaps');
+  const gaps = gapsNode
+    ? findChildren(gapsNode, 'gap').map(g => getText(g))
+    : [];
+
+  return {
+    items,
+    overallVerdict: (getText(findChild(node, 'overall_verdict')!) ?? 'fail') as 'pass' | 'partial' | 'fail',
+    summary: getText(findChild(node, 'summary')!) ?? '',
+    unaddressedGaps: gaps,
+  };
+}
+
 // --- Context formatters (typed object → clean text for next agent) ---
 
 function clarificationToContext(output: ClarificationOutput): string {
@@ -1127,6 +1169,24 @@ function executionResultToContext(output: ExecutionResult): string {
       lines.push(`  [${plan.planId}] ${plan.title} — ${plan.status}${retryInfo}`);
     }
   }
+  return lines.join('\n');
+}
+
+function verificationToContext(output: VerificationOutput): string {
+  const lines = [`Overall Verdict: ${output.overallVerdict}`, ''];
+  for (const item of output.items) {
+    const icon = item.verdict === 'pass' ? '✅' : '❌';
+    lines.push(`${icon} ${item.requirementId} (${item.status}): ${item.requirementText}`);
+    lines.push(`  Evidence: ${item.evidence}`);
+    if (item.gap) lines.push(`  Gap: ${item.gap}`);
+  }
+  if (output.unaddressedGaps.length > 0) {
+    lines.push('', 'Unaddressed Gaps:');
+    for (const gap of output.unaddressedGaps) {
+      lines.push(`- ${gap}`);
+    }
+  }
+  lines.push('', `Summary: ${output.summary}`);
   return lines.join('\n');
 }
 
@@ -1585,6 +1645,29 @@ export const AGENT_FORMATS: Record<string, AgentFormat> = {
   <architecture>Full ARCHITECTURE.md content</architecture>
   <status>Full STATUS.md content</status>
 </project_docs>`,
+  },
+
+  verification: {
+    rootElement: 'verification',
+    description: 'Goal-backward verification of requirements against implementation',
+    parse: parseVerification,
+    toContext: (o) => verificationToContext(o as VerificationOutput),
+    schema: `<verification>
+  <items>
+    <item requirement_id="R0">
+      <requirement_text>Full requirement text</requirement_text>
+      <status>core-goal|must-have|nice-to-have</status>
+      <verdict>pass|fail</verdict>
+      <evidence>What proves this requirement is met (file paths, behaviors, test outputs)</evidence>
+      <gap>If fail: what's missing (omit if pass)</gap>
+    </item>
+  </items>
+  <overall_verdict>pass|partial|fail</overall_verdict>
+  <summary>Overall verification assessment</summary>
+  <unaddressed_gaps>
+    <gap>Description of unaddressed gap</gap>
+  </unaddressed_gaps>
+</verification>`,
   },
 };
 

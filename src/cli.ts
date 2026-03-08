@@ -14,7 +14,9 @@
 
 import { startSession } from './commands/start.js';
 import { runSummarize } from './commands/summarize.js';
+import { runVerify } from './commands/verify.js';
 import { buildDocPrompt, writeProjectDocs } from './core/summarization/doc-builder.js';
+import { generateStateDigest } from './core/summarization/summary-writer.js';
 import { executeWave } from './commands/executeWave.js';
 import { runQuestionPhase } from './commands/question.js';
 import { runTopicResearch, loadResearchFromArtifact } from './commands/research.js';
@@ -49,6 +51,7 @@ import {
   type BigPictureOutput,
   type UsabilityOutput,
   type ProjectDocsOutput,
+  type VerificationOutput,
 } from './core/agent-formats.js';
 import { assignDeliverables } from './core/deliverable-setter.js';
 import { assignSpecializations } from './core/specialist-assigner.js';
@@ -72,6 +75,7 @@ import {
   bigPicturePrompt,
   perSlicePlannerPrompt,
   usabilityEvaluatorPrompt,
+  goalVerificationPrompt,
 } from './core/prompt-registry.js';
 import { validatePlanStructure, validatePlan, formatValidationFeedback } from './core/plan-validation.js';
 import { formatCriteriaForPrompt, ATOMIZER_FEEDBACK_FORMAT } from './constants/evaluation.js';
@@ -88,6 +92,7 @@ interface OrchestratorOptions {
   sessionId?: string;
   prompt?: string;
   skipQuestions?: boolean;
+  skipConfirm?: boolean;
   answersFile?: string;
 }
 
@@ -103,6 +108,9 @@ function parseArgs(args: string[]): OrchestratorOptions {
       i += 2;
     } else if (arg === '--skip-questions') {
       options.skipQuestions = true;
+      i += 1;
+    } else if (arg === '--skip-confirm') {
+      options.skipConfirm = true;
       i += 1;
     } else if (arg === '--answers' && args[i + 1]) {
       options.answersFile = args[i + 1];
@@ -134,6 +142,7 @@ Usage:
 Options:
   --session <id>       Resume an existing session
   --skip-questions     Skip the interactive question phase
+  --skip-confirm       Skip post-shape implementation confirmation
   --help, -h           Show this help
 
 Examples:
@@ -226,6 +235,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('question');
         await createCheckpoint(sessionId, 'question', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -266,6 +276,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('context');
         await createCheckpoint(sessionId, 'context', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -307,6 +318,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('deepQuestion');
         await createCheckpoint(sessionId, 'deepQuestion', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -363,6 +375,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('deepContext');
         await createCheckpoint(sessionId, 'deepContext', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -666,8 +679,45 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         console.log('\n--- Shape Phase Complete ---\n');
 
+        // Post-shape confirmation: identify gray areas and capture implementation preferences
+        if (!options.skipConfirm) {
+          console.log('=== Post-Shape Confirmation ===\n');
+          console.log('Identifying implementation decisions to lock before execution...\n');
+
+          // Build context from shape outputs
+          const shapeContext = [
+            `Selected Shape: ${selectedShapeContext}`,
+            `Breadboard: ${breadboardContext}`,
+            `Slices: ${slicesContext}`,
+          ].join('\n\n');
+
+          // Run a question phase focused on implementation decisions
+          const confirmResult = await runQuestionPhase(
+            `Review the selected solution shape and breadboard below. Identify 3-5 implementation-level decisions that should be locked before execution begins (e.g., UI layout choices, API style, error handling strategy, library selections, data format preferences).\n\n${shapeContext}`,
+            sessionId,
+            {
+              contextBriefing: shapeContext,
+              artifactName: 'post-shape-questions',
+            },
+          );
+
+          if (confirmResult.questionCount > 0) {
+            // Save preferences artifact with locked decisions
+            await saveStructuredArtifact(
+              sessionId, 'analysis', 'preferences', 'raw', {
+                qaPairs: confirmResult.qaPairs,
+                lockedAt: new Date().toISOString(),
+              },
+            );
+            console.log(`\nLocked ${confirmResult.questionCount} implementation preference(s).\n`);
+          } else {
+            console.log('No implementation decisions to lock.\n');
+          }
+        }
+
         await stateManager.completePhase('shape');
         await createCheckpoint(sessionId, 'shape', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -694,6 +744,12 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         const requirementsEnvelope = await loadStructuredArtifact<RequirementsOutput>(sessionId, 'requirements');
         const requirementsContext = parsedToContext('requirements', requirementsEnvelope.data);
+
+        // Load locked preferences (if post-shape confirmation was run)
+        let preferencesContext = '';
+        try {
+          preferencesContext = await loadArtifactAsContext(sessionId, 'preferences');
+        } catch { /* no preferences, that's fine */ }
 
         // Create output directory
         const outputDir = join(getSessionPath(sessionId), 'output');
@@ -729,6 +785,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
               breadboard: breadboardContext,
               priorSliceOutputs,
               requirements: requirementsContext,
+              preferences: preferencesContext || undefined,
             }),
             { sessionId, intentForDomainExtraction: intent },
           );
@@ -870,6 +927,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('execute');
         await createCheckpoint(sessionId, 'execute', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -884,6 +942,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
           console.log('  Usability already assessed, skipping...\n');
           await stateManager.completePhase('usability');
           await createCheckpoint(sessionId, 'usability', 'ended');
+          await generateStateDigest(sessionId);
           break;
         } catch {
           // Not found, proceed with evaluation
@@ -918,6 +977,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
           await saveStructuredArtifact(sessionId, 'analysis', 'usability', 'usability', simpleUsability);
           await stateManager.completePhase('usability');
           await createCheckpoint(sessionId, 'usability', 'ended');
+          await generateStateDigest(sessionId);
           break;
         }
 
@@ -959,6 +1019,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('usability');
         await createCheckpoint(sessionId, 'usability', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -1048,6 +1109,7 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('synthesize');
         await createCheckpoint(sessionId, 'synthesize', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
@@ -1073,15 +1135,44 @@ async function orchestrate(sessionId: string, options: OrchestratorOptions): Pro
 
         await stateManager.completePhase('summarize');
         await createCheckpoint(sessionId, 'summarize', 'ended');
+        await generateStateDigest(sessionId);
         break;
       }
 
-      case 'verify':
-        logger.info(`${phase} phase not yet implemented`);
-        console.log(`\n=== ${phase} Phase ===`);
-        console.log('(Not yet implemented)\n');
-        await showStatus(sessionId);
-        return;
+      case 'verify': {
+        console.log('=== Verify Phase ===\n');
+        await stateManager.startPhase('verify');
+        await createCheckpoint(sessionId, 'verify', 'started');
+
+        const { verification, costUsd: verifyCost } = await runVerify(sessionId);
+
+        // Display results table
+        console.log('\n--- Verification Results ---\n');
+        for (const item of verification.items) {
+          const icon = item.verdict === 'pass' ? '✅' : '❌';
+          console.log(`${icon} ${item.requirementId} (${item.status}): ${item.requirementText}`);
+          console.log(`  Evidence: ${item.evidence}`);
+          if (item.gap) console.log(`  Gap: ${item.gap}`);
+          console.log('');
+        }
+
+        console.log(`Overall Verdict: ${verification.overallVerdict.toUpperCase()}`);
+        console.log(`Summary: ${verification.summary}`);
+
+        if (verification.unaddressedGaps.length > 0) {
+          console.log('\nUnaddressed Gaps:');
+          for (const gap of verification.unaddressedGaps) {
+            console.log(`  - ${gap}`);
+          }
+        }
+
+        if (verifyCost > 0) console.log(`\nCost: $${verifyCost.toFixed(4)}`);
+
+        await stateManager.completePhase('verify');
+        await createCheckpoint(sessionId, 'verify', 'ended');
+        await generateStateDigest(sessionId);
+        break;
+      }
 
       // ── Complete ───────────────────────────────────────────────────
 

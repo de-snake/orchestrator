@@ -76,6 +76,10 @@ export interface AgentResult {
   toolUsage: ToolUsage;
   /** Cost in USD */
   costUsd?: number;
+  /** Number of assistant turns observed */
+  turnCount?: number;
+  /** Whether spinning was detected (same file read 3+ times without edit) */
+  spinningDetected?: boolean;
 }
 
 /**
@@ -147,6 +151,10 @@ interface ClaudeRunResult {
   durationMs: number;
   textBlocks: string[];
   resultSubtype: string;
+  /** Number of assistant turns observed */
+  turnCount: number;
+  /** Whether spinning was detected (same file read 3+ times without edit) */
+  spinningDetected: boolean;
 }
 
 /**
@@ -198,11 +206,18 @@ async function runClaude(prompt: string, timeout: number, bounds?: AgentBounds):
   let durationMs = 0;
   let deniedCalls: Array<{ tool: string; input: Record<string, unknown> }> = [];
 
+  // Context monitoring
+  let turnCount = 0;
+  let spinningDetected = false;
+  const readCountByFile = new Map<string, number>();
+  let lastEditFile: string | null = null;
+
   for (const line of lines) {
     try {
       const msg: StreamJsonMessage = JSON.parse(line);
 
       if (msg.type === 'assistant' && msg.message?.content) {
+        turnCount++;
         for (const block of msg.message.content) {
           // Capture text blocks
           if (block.type === 'text' && block.text) {
@@ -217,6 +232,31 @@ async function runClaude(prompt: string, timeout: number, bounds?: AgentBounds):
             // Store pending call to match with result later
             pendingCalls.set(block.name + JSON.stringify(block.input), call);
             toolCalls.push(call);
+
+            // Spinning detection: track Read calls per file
+            if (block.name === 'Read' && typeof block.input?.file_path === 'string') {
+              const filePath = block.input.file_path as string;
+              const count = (readCountByFile.get(filePath) ?? 0) + 1;
+              readCountByFile.set(filePath, count);
+              if (count >= 3) {
+                spinningDetected = true;
+              }
+            }
+            // Reset read count for a file when it's edited/written
+            if ((block.name === 'Edit' || block.name === 'Write') && typeof block.input?.file_path === 'string') {
+              lastEditFile = block.input.file_path as string;
+              readCountByFile.delete(lastEditFile);
+            }
+          }
+        }
+
+        // Turn limit warnings
+        if (bounds?.maxTurns) {
+          const pct = turnCount / bounds.maxTurns;
+          if (pct >= 0.9) {
+            globalLogger('agent-runner').error(`Agent near turn limit — may be stuck (${turnCount}/${bounds.maxTurns})`);
+          } else if (pct >= 0.7) {
+            globalLogger('agent-runner').warn(`Agent approaching turn limit (${turnCount}/${bounds.maxTurns})`);
           }
         }
       }
@@ -261,6 +301,11 @@ async function runClaude(prompt: string, timeout: number, bounds?: AgentBounds):
     },
   };
 
+  // Log spinning detection
+  if (spinningDetected) {
+    globalLogger('agent-runner').warn('Spinning detected: agent read the same file 3+ times without editing');
+  }
+
   return {
     output: finalResult,
     stderr,
@@ -269,6 +314,8 @@ async function runClaude(prompt: string, timeout: number, bounds?: AgentBounds):
     durationMs,
     textBlocks,
     resultSubtype,
+    turnCount,
+    spinningDetected,
   };
 }
 
@@ -581,6 +628,8 @@ export async function spawnAgent(config: AgentConfig): Promise<AgentResult> {
       usedFormatter,
       toolUsage: claudeResult.toolUsage,
       costUsd: claudeResult.costUsd,
+      turnCount: claudeResult.turnCount,
+      spinningDetected: claudeResult.spinningDetected,
     };
   } catch (err) {
     // Re-throw AgentError as-is (from XML validation failure above)

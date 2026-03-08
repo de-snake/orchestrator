@@ -5,10 +5,13 @@
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { getSessionPath } from '../session.js';
+import { loadSession } from '../session.js';
+import { loadStructuredArtifact, artifactExists, listArtifacts } from '../artifact.js';
 import type { SessionAnalysis } from './session-analyzer.js';
 import type { Decision } from './decision-extractor.js';
 import type { Module } from './module-decomposer.js';
-import type { ExecutionPlanOutput } from '../agent-formats.js';
+import type { ExecutionPlanOutput, RequirementsOutput, ExecutionResult, SlicesOutput } from '../agent-formats.js';
+import { createLogger } from '../logger.js';
 
 export interface SummaryFiles {
   readme: string;
@@ -508,4 +511,108 @@ function formatPhaseName(phase: string): string {
     .replace(/([A-Z])/g, ' $1')
     .replace(/^./, str => str.toUpperCase())
     .trim();
+}
+
+// ── STATE.md Digest ────────────────────────────────────────────────────
+
+/**
+ * Generate a compact (<100 line) STATE.md digest for cross-session resumption.
+ * Overwrites sessions/{id}/STATE.md at each phase boundary.
+ */
+export async function generateStateDigest(sessionId: string): Promise<void> {
+  const logger = createLogger({ sessionId, source: 'state-digest' });
+
+  try {
+    const state = await loadSession(sessionId);
+    const lines: string[] = [];
+
+    // ── Position ──
+    lines.push('## Position');
+    const completedPhases = state.phases.filter(p => p.status === 'completed').map(p => p.phase);
+    const inProgressPhases = state.phases.filter(p => p.status === 'in_progress').map(p => p.phase);
+    lines.push(`Phase: ${state.currentPhase}${inProgressPhases.length > 0 ? ' (in progress)' : ''}`);
+    lines.push(`Completed: ${completedPhases.join(' → ') || '(none)'}`);
+
+    // Slice progress (if in execute phase or later)
+    let sliceProgress = '';
+    try {
+      const slicesEnvelope = await loadStructuredArtifact<SlicesOutput>(sessionId, 'slices');
+      const totalSlices = slicesEnvelope.data.slices.length;
+      const artifacts = await listArtifacts(sessionId);
+      const completedSlices = artifacts.filter(a => a.match(/^slice-V\d+-execution-result$/)).length;
+      sliceProgress = `Slice: ${completedSlices} of ${totalSlices} complete`;
+      const pct = totalSlices > 0 ? Math.round((completedSlices / totalSlices) * 100) : 0;
+      sliceProgress += ` | Progress: ${pct}%`;
+      lines.push(sliceProgress);
+    } catch { /* slices not yet generated */ }
+
+    lines.push('');
+
+    // ── Requirements Status ──
+    try {
+      const reqEnvelope = await loadStructuredArtifact<RequirementsOutput>(sessionId, 'requirements');
+      const reqs = reqEnvelope.data.requirements;
+      if (reqs.length > 0) {
+        lines.push('## Requirements Status');
+
+        // Try to load execution results to determine implementation status
+        let execResult: ExecutionResult | null = null;
+        try {
+          const execEnvelope = await loadStructuredArtifact<ExecutionResult>(sessionId, 'execution-result');
+          execResult = execEnvelope.data;
+        } catch { /* no execution yet */ }
+
+        for (const req of reqs) {
+          const statusIcon = req.status === 'core-goal' ? '🎯' :
+            req.status === 'must-have' ? '🔵' :
+            req.status === 'nice-to-have' ? '⚪' :
+            req.status === 'out' ? '🚫' : '❓';
+          const implStatus = execResult ? '✅' : '⏳';
+          lines.push(`${req.id} (${req.status}): ${implStatus} ${req.text.slice(0, 80)}`);
+        }
+        lines.push('');
+      }
+    } catch { /* no requirements yet */ }
+
+    // ── Recent Decisions ──
+    // Collect key decisions from artifacts (lightweight — just check for selected shape)
+    const decisions: string[] = [];
+    try {
+      if (await artifactExists(sessionId, 'selected-shape')) {
+        const selectedEnvelope = await loadStructuredArtifact<{ shapeId: string; reasoning: string }>(sessionId, 'selected-shape');
+        decisions.push(`Selected shape ${selectedEnvelope.data.shapeId}: ${selectedEnvelope.data.reasoning.slice(0, 100)}`);
+      }
+    } catch { /* skip */ }
+
+    if (decisions.length > 0) {
+      lines.push('## Recent Decisions');
+      for (const d of decisions) {
+        lines.push(`- ${d}`);
+      }
+      lines.push('');
+    }
+
+    // ── Active Blockers ──
+    const blockers: string[] = [];
+    const failedPhases = state.phases.filter(p => p.status === 'failed');
+    for (const p of failedPhases) {
+      blockers.push(`Phase "${p.phase}" failed`);
+    }
+    lines.push('## Active Blockers');
+    lines.push(blockers.length > 0 ? blockers.map(b => `- ${b}`).join('\n') : '(none)');
+    lines.push('');
+
+    // ── Resume Command ──
+    lines.push('## Resume Command');
+    lines.push(`bun run src/dev.ts execute --session ${sessionId}`);
+    lines.push('');
+
+    // Write STATE.md
+    const stateDigest = lines.join('\n');
+    const statePath = join(getSessionPath(sessionId), 'STATE.md');
+    await writeFile(statePath, stateDigest, 'utf-8');
+    logger.info('STATE.md digest written', { lines: lines.length });
+  } catch (err) {
+    logger.warn('Failed to generate STATE.md digest', { error: String(err) });
+  }
 }
